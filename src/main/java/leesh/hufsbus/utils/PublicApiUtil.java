@@ -1,6 +1,8 @@
 package leesh.hufsbus.utils;
 
 import leesh.hufsbus.domain.BusArrivalInfo;
+import leesh.hufsbus.domain.BusRoutesInfo;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,27 +16,18 @@ import java.util.*;
 
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class PublicApiUtil {
-    @Value("${publicData.encodedKey}")
+
+    @Value("${publicData.encoded-key}")
     private String serviceKey;
-    private final Map<String,String> routeMap;
+
+    private final BusRoutesInfo busRoutesInfo;
 
     @Setter
-    RestTemplate restTemplate = new RestTemplate();
+    private RestTemplate restTemplate = new RestTemplate();
 
-    public PublicApiUtil(
-            @Value("${busRoute.mapping}") String routeMapping
-    ){
-        this.routeMap = new HashMap<>();
-        String[] tokens = routeMapping.split(",");
-        for (String token: tokens){
-            String [] pair = token.split(":");
-            String routeId = pair[0].trim();
-            String routeNo = pair[1].trim();
-            this.routeMap.put(routeId, routeNo);
-        }
-    }
-
+    // 정류장의 버스 정도들(노선번호, 남은시간, 위치)을 가져옴
     public List<BusArrivalInfo> getPublicBusInfo(String stationId){
         URI publicApiUri = getPublicApiUri(stationId);
         String xml = callPublicApi(publicApiUri);
@@ -57,22 +50,22 @@ public class PublicApiUtil {
         return URI.create(uriString);
     }
 
-    // 공공데이터 api 호출
+    // 공공데이터 API 호출
     private String callPublicApi(URI publicApiUri) {
-        log.info(publicApiUri.toString());
+        log.info("API 호출: {}", publicApiUri);
         try {
             ResponseEntity<String> resp = restTemplate.getForEntity(publicApiUri, String.class);
-            if (resp.getBody().contains("SERVICE ERROR")){
-                throw new Exception(publicApiUri.toString());
+            if (resp.getBody() != null && resp.getBody().contains("SERVICE ERROR")){
+                throw new Exception("공공데이터 API SERVICE ERROR: " + publicApiUri);
             }
             return resp.getBody();
         } catch (Exception e) {
-            log.warn("공공데이터 API 서비스 에러 - url={}", e.toString());
+            log.warn("공공데이터 API 실패 - {}", e.getMessage());
             return "<response><msgBody></msgBody></response>";
         }
     }
 
-    // XML 파싱
+    // XML 파싱 -> BusArrivalInfo List
     private List<BusArrivalInfo> parseBusData(String xml) {
         if (xml == null || xml.isBlank()) {
             log.warn("XML이 비어있습니다.");
@@ -83,13 +76,17 @@ public class PublicApiUtil {
         String[] blocks = xml.split("<busArrivalList>");
         for (int i = 1; i < blocks.length; i++) {
             String block = blocks[i];
+            if (!block.contains("</busArrivalList>")) {
+                continue;
+            }
             block = block.substring(0, block.indexOf("</busArrivalList>")).trim();
 
             String routeId      = findTagValue(block, "routeId");
             String locationNo1  = findTagValue(block, "locationNo1");
             String predictTime1 = findTagValue(block, "predictTime1");
 
-            String routeNo = routeMap.get(routeId);
+            // routeId -> routeNo
+            String routeNo = busRoutesInfo.getMapping().get(routeId);
             if (routeNo == null) {
                 continue;
             }
@@ -107,7 +104,7 @@ public class PublicApiUtil {
         return result;
     }
 
-    // 주어진 태그의 값 추출
+    // 특정 태그 값 찾기
     private String findTagValue(String block, String tagName) {
         String open = "<" + tagName + ">";
         String close = "</" + tagName + ">";
@@ -124,5 +121,4 @@ public class PublicApiUtil {
             return 0;
         }
     }
-
 }
