@@ -1,5 +1,6 @@
 package leesh.hufsbus.service;
 
+import jakarta.annotation.PostConstruct;
 import leesh.hufsbus.domain.BusArrivalInfo;
 import leesh.hufsbus.domain.BusRoutesInfo;
 import leesh.hufsbus.utils.PublicApiUtil;
@@ -21,9 +22,16 @@ public class BusManager {
 
     private final BusRoutesInfo busRoutesInfo;
 
-    private final String DOWN_STATION_ID = busRoutesInfo.getStations().get("up-station-arrival"); // 하행
-    private final String UP_STATION_ID   = busRoutesInfo.getStations().get("down-station-arrival"); // 상행
-    private final String UP_STATION_FOR_REMAINED_ID    = busRoutesInfo.getStations().get("up-station-remained"); // 상행 남은시간
+    private String DOWN_STATION_ID;
+    private String UP_STATION_ID;
+    private String UP_STATION_FOR_REMAINED_ID;
+
+    @PostConstruct
+    public void init() {
+        DOWN_STATION_ID = busRoutesInfo.getStations().get("up-station-arrival"); // 하행
+        UP_STATION_ID = busRoutesInfo.getStations().get("down-station-arrival"); // 상행
+        UP_STATION_FOR_REMAINED_ID = busRoutesInfo.getStations().get("up-station-remained"); // 상행 남은시간
+    }
 
     /**
      * Scheduler가 5초마다 호출 -> 공공데이터 API 호출 -> 하행/상행 목록 갱신
