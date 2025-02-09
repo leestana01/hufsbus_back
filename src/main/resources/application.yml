@@ -3,3 +3,4 @@ spring:
     include:
       - mysql
       - bus-data
+      - redis
