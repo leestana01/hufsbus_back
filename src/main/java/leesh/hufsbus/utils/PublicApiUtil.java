@@ -19,7 +19,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class PublicApiUtil {
 
-    @Value("${publicData.encoded-key}")
+    @Value("${public-data.encoded-key}")
     private String serviceKey;
 
     private final BusRoutesInfo busRoutesInfo;
