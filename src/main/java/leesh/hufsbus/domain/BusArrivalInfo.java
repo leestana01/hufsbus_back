@@ -2,8 +2,6 @@ package leesh.hufsbus.domain;
 
 import lombok.*;
 
-import java.io.Serializable;
-
 @Getter
 @AllArgsConstructor
 @Builder
