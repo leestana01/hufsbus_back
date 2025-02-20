@@ -1,5 +1,7 @@
 package leesh.hufsbus.repository;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import leesh.hufsbus.domain.BusArrivalInfo;
@@ -34,12 +36,12 @@ public class RedisRepository {
         redisTemplate.opsForValue().set(type, finalList);
     }
 
-    @SuppressWarnings("unchecked")
     public List<BusArrivalInfo> getArrivalInfoList(String type) {
         Object obj = redisTemplate.opsForValue().get(type);
-        if (obj instanceof List) {
-            return (List<BusArrivalInfo>) obj;
+        if (obj != null) {
+            ObjectMapper objectMapper = new ObjectMapper();
+            return objectMapper.convertValue(obj, new TypeReference<>() {});
         }
-        return null;
+        return new ArrayList<>();
     }
 }

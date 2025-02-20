@@ -3,8 +3,9 @@ package leesh.hufsbus.domain;
 import lombok.*;
 
 @Getter
-@AllArgsConstructor
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class BusArrivalInfo {
 
     private String routeNo; // 버스 번호: 1117, 1303, 1005, 1150, 1500-2
