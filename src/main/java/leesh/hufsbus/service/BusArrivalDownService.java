@@ -1,5 +1,11 @@
 package leesh.hufsbus.service;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
 import leesh.hufsbus.domain.BusArrivalInfo;
 import leesh.hufsbus.domain.BusArrivalLog;
 import leesh.hufsbus.domain.BusRoutesInfo;
@@ -8,11 +14,6 @@ import leesh.hufsbus.repository.BusArrivalLogRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
-import java.util.*;
 
 @Slf4j
 @Service
@@ -41,16 +42,27 @@ public class BusArrivalDownService {
         LocalDateTime now = LocalDateTime.now();
 
         for (String routeNo : busRoutesInfo.getBuses()) {
-            LocalDateTime dayBefore = findClosestLogTime(routeNo, now.minusDays(1), 20); // 어제 도착 시간
-            LocalDateTime weekBefore = findClosestLogTime(routeNo, now.minusDays(7), 20); // 일주일 전
-            LocalDateTime twoWeeksBefore = findClosestLogTime(routeNo, now.minusDays(14), 20); // 2주 전
-            // 추정시간 = (일주일 전과 2주 전의 평균)
-            LocalDateTime estimateTime = calcAverageTime(weekBefore, twoWeeksBefore);
+            LocalDateTime dayBefore = findClosestLogTime(routeNo, now.minusDays(1), 20);
+            LocalDateTime weekBefore = findClosestLogTime(routeNo, now.minusDays(7), 20);
+
+            // Redis에 저장했던 출발 예상 시간 조회
+            List<Map<String, Object>> predictions = redisRepository.getPredictedDownTimes(routeNo);
+            String estimate = "";
+            for (Map<String, Object> pred : predictions) {
+                String estimateStr = (String) pred.get("estimatedTime");
+                if (estimateStr == null || estimateStr.isEmpty()) continue;
+                LocalDateTime predictTime = LocalDateTime.parse(estimateStr);
+                // 시간 오차범위 3분
+                if (predictTime.isAfter(now) || ChronoUnit.MINUTES.between(predictTime, now) <= 3) {
+                    estimate = estimateStr;
+                    break;
+                }
+            }
 
             Map<String, String> dataMap = new HashMap<>();
             dataMap.put("dayBefore", dayBefore == null ? "" : dayBefore.toString());
             dataMap.put("weekBefore", weekBefore == null ? "" : weekBefore.toString());
-            dataMap.put("estimate", estimateTime == null ? "" : estimateTime.toString());
+            dataMap.put("estimate", estimate);
 
             downRoutes.add(Map.of(
                     "routeNo", routeNo,
@@ -58,6 +70,33 @@ public class BusArrivalDownService {
             ));
         }
         return downRoutes;
+    }
+
+    /**
+     * 모든 버스의 출발 예상 시간 조회
+     */
+    public Map<String, List<String>> getAllPredictedDownTimes() {
+        Map<String, List<String>> allPredictions = new HashMap<>();
+        for (String routeNo : busRoutesInfo.getBuses()) {
+            List<String> times = getPredictedDownTimesByRoute(routeNo);
+            allPredictions.put(routeNo, times);
+        }
+        return allPredictions;
+    }
+
+    /**
+     * 특정 버스의 출발 예상 시간 조회
+     */
+    public List<String> getPredictedDownTimesByRoute(String routeNo) {
+        List<Map<String, Object>> predictions = redisRepository.getPredictedDownTimes(routeNo);
+        List<String> times = new ArrayList<>();
+        for (Map<String, Object> pred : predictions) {
+            String estimatedTime = (String) pred.get("estimatedTime");
+            if (estimatedTime != null && !estimatedTime.isEmpty()) {
+                times.add(estimatedTime);
+            }
+        }
+        return times;
     }
 
     // 저장 ----------------------------------------------
@@ -84,7 +123,7 @@ public class BusArrivalDownService {
             }
 
             // 위치가 변경되었을 때만 처리
-            if (prevLoc != currentLoc && (currentLoc == 3 || currentLoc == 4) ) {
+            if (prevLoc != currentLoc && (currentLoc == 3 || currentLoc == 4)) {
                 BusArrivalLog logEntity = BusArrivalLog.builder()
                         .routeNo(routeNo)
                         .stationName(currentLoc == 3 ? "외대 도서관" : "파란지붕")
@@ -92,19 +131,55 @@ public class BusArrivalDownService {
                         .build();
                 busArrivalLogRepository.save(logEntity);
             }
-            // 마지막 위치를 Redis에 갱신
             redisRepository.saveLastDownLocation(routeNo, currentLoc);
         }
     }
 
-    // 삭제 ----------------------------------------------
     /**
-     * 4주 이전의 버스 도착 로그를 삭제 -> 스케줄러로 호출
+     * 스케줄러로 모든 버스 출발 예상시간 미리 계산한 뒤, Redis에 저장
+     */
+    public void updatePredictedDownTimesForToday() {
+        LocalDate today = LocalDate.now();
+        int intervalMinutes = 10;
+
+        LocalDateTime startOfDay = LocalDateTime.of(today, LocalTime.MIDNIGHT); // 당일 자정부터
+        LocalDateTime endOfDay = LocalDateTime.of(today, LocalTime.of(23, 59));
+
+        for (String routeNo : busRoutesInfo.getBuses()) {
+            // TODO: List<Map>이 아니라 List<LocalDateTime>으로 변경
+            List<Map<String, Object>> predictionsForRoute = new ArrayList<>();
+            LocalDateTime targetTime = startOfDay;
+            String lastEstimatedTimeStr = null;
+
+            while (!targetTime.isAfter(endOfDay)) {
+                LocalDateTime weekBefore = findClosestLogTime(routeNo, targetTime.minusDays(7), 10);
+                LocalDateTime twoWeeksBefore = findClosestLogTime(routeNo, targetTime.minusDays(14), 10);
+
+                LocalDateTime estimatedTime = calcAverageTime(weekBefore, twoWeeksBefore);
+                String currentEstimatedTimeStr = estimatedTime != null ? estimatedTime.toString() : "";
+                // 중복 저장 방지
+                if (lastEstimatedTimeStr == null || !lastEstimatedTimeStr.equals(currentEstimatedTimeStr)) {
+                    predictionsForRoute.add(Map.of(
+                            "targetTime", targetTime.toString(), // 디버깅때문에 추가 -> 나중에 빼야 함
+                            "estimatedTime", currentEstimatedTimeStr
+                    ));
+                    lastEstimatedTimeStr = currentEstimatedTimeStr;
+                }
+                targetTime = targetTime.plusMinutes(intervalMinutes);
+            }
+            redisRepository.savePredictedDownTimes(routeNo, predictionsForRoute);
+        }
+        log.info("[BusArrivalDownService] 예상 출발 시간 업데이트 완료. 날짜 : {}", today);
+    }
+
+    // 삭제 ----------------------------------------------
+
+    /**
+     * 4주 이전의 버스 도착 로그를 삭제 -> 스케줄러에서 호출
      */
     public void removeOldArrivalLogs() {
-        LocalDateTime boundary = LocalDateTime.now().minusDays(28); // 현재 기준 4주 이전
-        busArrivalLogRepository.deleteByArrivalTimeBefore(boundary); // 4주 이전(arrivalTime < boundary)을 모두 삭제
-
+        LocalDateTime boundary = LocalDateTime.now().minusDays(28);
+        busArrivalLogRepository.deleteByArrivalTimeBefore(boundary);
         log.info("[BusArrivalDownService] 4주 이전의 버스 도착 로그를 모두 삭제했습니다. 기준 시간: {}", boundary);
     }
 
@@ -134,9 +209,14 @@ public class BusArrivalDownService {
         if (t1 == null || t2 == null) {
             return null;
         }
-        long epoch1 = t1.toEpochSecond(ZoneOffset.UTC);
-        long epoch2 = t2.toEpochSecond(ZoneOffset.UTC);
-        long avg = (epoch1 + epoch2) / 2;
-        return LocalDateTime.ofEpochSecond(avg, 0, ZoneOffset.UTC);
+        // LocalDateTime 그냥 나누니깐 값이 이상함 -> LocalTime만 추출 -> 초 단위로 변환
+        LocalTime time1 = t1.toLocalTime();
+        LocalTime time2 = t2.toLocalTime();
+        int seconds1 = time1.toSecondOfDay();
+        int seconds2 = time2.toSecondOfDay();
+        int avgSeconds = (seconds1 + seconds2) / 2;
+        LocalTime avgTime = LocalTime.ofSecondOfDay(avgSeconds);
+        // 오늘 날짜와 결합하여 반환 (날짜는 오늘로 고정)
+        return LocalDateTime.of(LocalDate.now(), avgTime);
     }
 }

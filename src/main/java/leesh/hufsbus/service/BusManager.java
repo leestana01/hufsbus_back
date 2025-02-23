@@ -49,8 +49,6 @@ public class BusManager {
             // 상행 남은시간
             List<BusArrivalInfo> upListForTime = publicApiUtil.getPublicBusInfo(UP_STATION_FOR_REMAINED_ID);
             busArrivalUpService.saveUpForTimeList(upListForTime);
-
-//            log.info("[BusManager] 버스정보 업데이트 완료 (down:{}, up:{})", downList.size(), upList.size());
         } catch (Exception e) {
             log.error("[BusManager] updateBusDataFromApi() 에러", e);
         }
@@ -85,7 +83,6 @@ public class BusManager {
             ));
         }
 
-        // 하행 처리: BusArrivalDownService의 예측 로직 사용
         List<Map<String, Object>> downRoutes = busArrivalDownService.getDownTimeLeftData();
 
         Map<String, Object> upObj = Map.of("type", "up", "routes", upRoutes);

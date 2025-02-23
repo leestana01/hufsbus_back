@@ -3,7 +3,10 @@ package leesh.hufsbus.repository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import leesh.hufsbus.domain.BusArrivalInfo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -29,7 +32,6 @@ public class RedisRepository {
         return new ArrayList<>();
     }
 
-    // lastDownLocations 관리 관련 메서드 (Redis Hash 사용)
     public void saveLastDownLocation(String routeNo, int location) {
         redisTemplate.opsForHash().put("lastDownLocations", routeNo, location);
     }
@@ -40,5 +42,17 @@ public class RedisRepository {
             return objectMapper.convertValue(obj, Integer.class);
         }
         return null;
+    }
+
+    public void savePredictedDownTimes(String field, List<?> value) {
+        redisTemplate.opsForHash().put("predictedDownTimes", field, value);
+    }
+
+    public List<Map<String, Object>> getPredictedDownTimes(String field) {
+        Object obj = redisTemplate.opsForHash().get("predictedDownTimes", field);
+        if (obj != null) {
+            return objectMapper.convertValue(obj, new TypeReference<>() {});
+        }
+        return new ArrayList<>();
     }
 }
