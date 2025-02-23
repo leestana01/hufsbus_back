@@ -42,9 +42,10 @@ public class PublicApiUtil {
         String uriString = builder.builder()
                 .scheme("http")
                 .host("apis.data.go.kr")
-                .path("/6410000/busarrivalservice/getBusArrivalList")
+                .path("/6410000/busarrivalservice/v2/getBusArrivalListv2")
                 .queryParam("serviceKey", serviceKey)
                 .queryParam("stationId", stationId)
+                .queryParam("format", "xml")
                 .build()
                 .toString();
         return URI.create(uriString);
