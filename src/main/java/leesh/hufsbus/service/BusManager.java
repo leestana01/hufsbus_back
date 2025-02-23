@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -19,7 +20,6 @@ public class BusManager {
     private final PublicApiUtil publicApiUtil;
     private final BusArrivalDownService busArrivalDownService;
     private final BusArrivalUpService busArrivalUpService;
-
     private final BusRoutesInfo busRoutesInfo;
 
     private String DOWN_STATION_ID;
@@ -28,8 +28,8 @@ public class BusManager {
 
     @PostConstruct
     public void init() {
-        DOWN_STATION_ID = busRoutesInfo.getStations().get("up-station-arrival"); // 하행
-        UP_STATION_ID = busRoutesInfo.getStations().get("down-station-arrival"); // 상행
+        DOWN_STATION_ID = busRoutesInfo.getStations().get("down-station-arrival"); // 하행
+        UP_STATION_ID = busRoutesInfo.getStations().get("up-station-arrival"); // 상행
         UP_STATION_FOR_REMAINED_ID = busRoutesInfo.getStations().get("up-station-remained"); // 상행 남은시간
     }
 
@@ -50,9 +50,7 @@ public class BusManager {
             List<BusArrivalInfo> upListForTime = publicApiUtil.getPublicBusInfo(UP_STATION_FOR_REMAINED_ID);
             busArrivalUpService.saveUpForTimeList(upListForTime);
 
-            // TODO : 추후 제거
-            log.info("[BusManager] 버스정보 업데이트 완료 (down:{}, up:{})", downList.size(), upList.size());
-
+//            log.info("[BusManager] 버스정보 업데이트 완료 (down:{}, up:{})", downList.size(), upList.size());
         } catch (Exception e) {
             log.error("[BusManager] updateBusDataFromApi() 에러", e);
         }
@@ -61,7 +59,7 @@ public class BusManager {
     /**
      * /stationInfo 응답
      */
-    public Map<String,Object> getStationInfoResponse() {
+    public Map<String, Object> getStationInfoResponse() {
         List<BusArrivalInfo> downList = busArrivalDownService.getDownList();
         List<BusArrivalInfo> upList   = busArrivalUpService.getUpList();
 
@@ -77,17 +75,25 @@ public class BusManager {
     /**
      * /timeLeft 응답
      */
-    public Map<String,Object> getTimeLeftResponse() {
-        // 상행
+    public Map<String, Object> getTimeLeftResponse() {
         List<BusArrivalInfo> upTimeList = busArrivalUpService.getUpForTimeList();
-        // 하행도 과거로그 등으로 예측 가능하면, 비슷하게 하행 처리 가능
+        List<Map<String, Object>> upRoutes = new ArrayList<>();
+        for (BusArrivalInfo info : upTimeList) {
+            upRoutes.add(Map.of(
+                    "routeNo", info.getRouteNo(),
+                    "time", info.getTime()
+            ));
+        }
+
+        // 하행 처리: BusArrivalDownService의 예측 로직 사용
+        List<Map<String, Object>> downRoutes = busArrivalDownService.getDownTimeLeftData();
+
+        Map<String, Object> upObj = Map.of("type", "up", "routes", upRoutes);
+        Map<String, Object> downObj = Map.of("type", "down", "routes", downRoutes);
 
         return Map.of(
                 "type", "timeLeft",
-                "data", Map.of(
-                        "up", upTimeList
-                        // "down" = ... (예시)
-                )
+                "data", List.of(upObj, downObj)
         );
     }
 }
