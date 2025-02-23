@@ -36,4 +36,16 @@ public class BusScheduler {
             log.error("버스 도착 로그 삭제 중 오류 발생", e);
         }
     }
+
+    /**
+     * 매 정각마다 하행 버스 예상 출발 시간을 미리 계산해 Redis에 저장
+     */
+    @Scheduled(cron = "0 0 * * * *")
+    public void updatePredictedDownTimes() {
+        try {
+            busArrivalDownService.updatePredictedDownTimesForToday();
+        } catch (Exception e) {
+            log.error("예측 출발 시간 업데이트 실패", e);
+        }
+    }
 }
