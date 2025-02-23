@@ -52,7 +52,7 @@ public class PublicApiUtil {
 
     // 공공데이터 API 호출
     private String callPublicApi(URI publicApiUri) {
-        log.info("API 호출: {}", publicApiUri);
+//        log.info("API 호출: {}", publicApiUri);
         try {
             ResponseEntity<String> resp = restTemplate.getForEntity(publicApiUri, String.class);
             if (resp.getBody() != null && resp.getBody().contains("SERVICE ERROR")){
