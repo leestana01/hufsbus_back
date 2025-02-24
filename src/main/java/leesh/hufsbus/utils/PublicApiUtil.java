@@ -1,7 +1,8 @@
 package leesh.hufsbus.utils;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import leesh.hufsbus.domain.BusArrivalInfo;
-import leesh.hufsbus.domain.BusRoutesInfo;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +13,9 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.DefaultUriBuilderFactory;
 
 import java.net.URI;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 @Slf4j
 @Component
@@ -22,16 +25,14 @@ public class PublicApiUtil {
     @Value("${public-data.encoded-key}")
     private String serviceKey;
 
-    private final BusRoutesInfo busRoutesInfo;
-
     @Setter
     private RestTemplate restTemplate = new RestTemplate();
 
     // 정류장의 버스 정도들(노선번호, 남은시간, 위치)을 가져옴
     public List<BusArrivalInfo> getPublicBusInfo(String stationId){
         URI publicApiUri = getPublicApiUri(stationId);
-        String xml = callPublicApi(publicApiUri);
-        return parseBusData(xml);
+        String json = callPublicApi(publicApiUri);
+        return parseJsonBusData(json);
     }
 
     // 공공 API 주소 획득
@@ -45,7 +46,6 @@ public class PublicApiUtil {
                 .path("/6410000/busarrivalservice/v2/getBusArrivalListv2")
                 .queryParam("serviceKey", serviceKey)
                 .queryParam("stationId", stationId)
-                .queryParam("format", "xml")
                 .build()
                 .toString();
         return URI.create(uriString);
@@ -53,7 +53,6 @@ public class PublicApiUtil {
 
     // 공공데이터 API 호출
     private String callPublicApi(URI publicApiUri) {
-//        log.info("API 호출: {}", publicApiUri);
         try {
             ResponseEntity<String> resp = restTemplate.getForEntity(publicApiUri, String.class);
             if (resp.getBody() != null && resp.getBody().contains("SERVICE ERROR")){
@@ -62,64 +61,55 @@ public class PublicApiUtil {
             return resp.getBody();
         } catch (Exception e) {
             log.warn("공공데이터 API 실패 - {}", e.getMessage());
-            return "<response><msgBody></msgBody></response>";
+            return "{\"response\":{\"msgBody\":{\"busArrivalList\":[]}}}";
         }
     }
 
-    // XML 파싱 -> BusArrivalInfo List
-    private List<BusArrivalInfo> parseBusData(String xml) {
-        if (xml == null || xml.isBlank()) {
-            log.warn("XML이 비어있습니다.");
+    // JSON 파싱 -> BusArrivalInfo List 생성
+    private List<BusArrivalInfo> parseJsonBusData(String json) {
+        if (json == null || json.isBlank()) {
+            log.warn("JSON 데이터가 비어있습니다.");
             return Collections.emptyList();
         }
 
         List<BusArrivalInfo> result = new ArrayList<>();
-        String[] blocks = xml.split("<busArrivalList>");
-        for (int i = 1; i < blocks.length; i++) {
-            String block = blocks[i];
-            if (!block.contains("</busArrivalList>")) {
-                continue;
-            }
-            block = block.substring(0, block.indexOf("</busArrivalList>")).trim();
-
-            String routeId      = findTagValue(block, "routeId");
-            String locationNo1  = findTagValue(block, "locationNo1");
-            String predictTime1 = findTagValue(block, "predictTime1");
-
-            // routeId -> routeNo
-            String routeNo = busRoutesInfo.getMapping().get(routeId);
-            if (routeNo == null) {
-                continue;
+        ObjectMapper mapper = new ObjectMapper();
+        try {
+            JsonNode root = mapper.readTree(json);
+            JsonNode busList = root.path("response").path("msgBody").path("busArrivalList");
+            if (busList.isMissingNode() || !busList.isArray()) {
+                log.warn("버스 도착 정보 리스트가 존재하지 않습니다.");
+                return result;
             }
 
-            int loc = parseIntSafe(locationNo1);
-            int time = parseIntSafe(predictTime1);
+            for (JsonNode node : busList) {
+                String routeName = node.path("routeName").asText("").trim();
+                String locationNo1 = node.path("locationNo1").asText("").trim();
+                String predictTime1 = node.path("predictTime1").asText("").trim();
 
-            BusArrivalInfo info = BusArrivalInfo.builder()
-                    .routeNo(routeNo)
-                    .location(loc)
-                    .time(time)
-                    .build();
-            result.add(info);
+                if (routeName.isEmpty()) {
+                    continue;
+                }
+
+                final int loc;
+                final int time;
+                try {
+                    loc = Integer.parseInt(locationNo1);
+                    time = Integer.parseInt(predictTime1);
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+
+                BusArrivalInfo info = BusArrivalInfo.builder()
+                        .routeNo(routeName)
+                        .location(loc)
+                        .time(time)
+                        .build();
+                result.add(info);
+            }
+        } catch (Exception e) {
+            log.warn("JSON 파싱 중 에러 발생 - {}", e.getMessage());
         }
         return result;
-    }
-
-    // 특정 태그 값 찾기
-    private String findTagValue(String block, String tagName) {
-        String open = "<" + tagName + ">";
-        String close = "</" + tagName + ">";
-        if (block.contains(open) && block.contains(close)) {
-            return block.substring(block.indexOf(open) + open.length(), block.indexOf(close)).trim();
-        }
-        return "";
-    }
-
-    private int parseIntSafe(String val) {
-        try {
-            return Integer.parseInt(val);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
     }
 }
