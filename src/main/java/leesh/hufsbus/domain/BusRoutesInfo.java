@@ -11,6 +11,5 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "bus-route")
 public class BusRoutesInfo {
     private List<String> buses;
-    private Map<String, String> mapping;
     private Map<String, String> stations;
 }
