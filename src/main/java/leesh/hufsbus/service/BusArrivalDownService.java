@@ -24,83 +24,6 @@ public class BusArrivalDownService {
     private final BusArrivalLogRepository busArrivalLogRepository;
     private final BusRoutesInfo busRoutesInfo;
 
-    // 조회 ----------------------------------------------
-
-    /**
-     * 하행 버스 목록 조회
-     */
-    public List<BusArrivalInfo> getDownList() {
-        List<BusArrivalInfo> list = redisRepository.getArrivalInfoList("down");
-        return list != null ? list : Collections.emptyList();
-    }
-
-    /**
-     * 하행 버스 예측출발 시간 조회
-     */
-    public List<Map<String, Object>> getDownTimeLeftData() {
-        List<Map<String, Object>> downRoutes = new ArrayList<>();
-        LocalDateTime now = LocalDateTime.now();
-
-        for (String routeNo : busRoutesInfo.getBuses()) {
-            LocalDateTime dayBefore = findClosestLogTime(routeNo, now.minusDays(1), 20);
-            LocalDateTime weekBefore = findClosestLogTime(routeNo, now.minusDays(7), 20);
-
-            // Redis에 저장했던 출발 예상 시간 조회
-            List<Map<String, Object>> predictions = redisRepository.getPredictedDownTimes(routeNo);
-            String estimate = "";
-            for (Map<String, Object> pred : predictions) {
-                String estimateStr = (String) pred.get("estimatedTime");
-                if (estimateStr == null || estimateStr.isEmpty()) continue;
-                LocalDateTime predictTime = LocalDateTime.parse(estimateStr);
-                // 시간 오차범위 3분
-                if (predictTime.isAfter(now) || ChronoUnit.MINUTES.between(predictTime, now) <= 3) {
-                    estimate = estimateStr;
-                    break;
-                }
-            }
-
-            Map<String, String> dataMap = new HashMap<>();
-            dataMap.put("dayBefore", dayBefore == null ? "" : dayBefore.toString());
-            dataMap.put("weekBefore", weekBefore == null ? "" : weekBefore.toString());
-            dataMap.put("estimate", estimate);
-
-            downRoutes.add(Map.of(
-                    "routeNo", routeNo,
-                    "data", dataMap
-            ));
-        }
-        return downRoutes;
-    }
-
-    /**
-     * 모든 버스의 출발 예상 시간 조회
-     */
-    public Map<String, List<String>> getAllPredictedDownTimes() {
-        Map<String, List<String>> allPredictions = new HashMap<>();
-        for (String routeNo : busRoutesInfo.getBuses()) {
-            List<String> times = getPredictedDownTimesByRoute(routeNo);
-            allPredictions.put(routeNo, times);
-        }
-        return allPredictions;
-    }
-
-    /**
-     * 특정 버스의 출발 예상 시간 조회
-     */
-    public List<String> getPredictedDownTimesByRoute(String routeNo) {
-        List<Map<String, Object>> predictions = redisRepository.getPredictedDownTimes(routeNo);
-        List<String> times = new ArrayList<>();
-        for (Map<String, Object> pred : predictions) {
-            String estimatedTime = (String) pred.get("estimatedTime");
-            if (estimatedTime != null && !estimatedTime.isEmpty()) {
-                times.add(estimatedTime);
-            }
-        }
-        return times;
-    }
-
-    // 저장 ----------------------------------------------
-
     /**
      * 하행 버스 목록 저장
      */
@@ -116,6 +39,10 @@ public class BusArrivalDownService {
         for (BusArrivalInfo info : downList) {
             int currentLoc = info.getLocation();
             String routeNo = info.getRouteNo();
+
+            if (!busRoutesInfo.getBuses().contains(routeNo)) {
+                continue;
+            }
 
             Integer prevLoc = redisRepository.getLastDownLocation(routeNo);
             if (prevLoc == null) {
