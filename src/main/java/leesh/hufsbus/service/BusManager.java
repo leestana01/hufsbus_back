@@ -41,56 +41,21 @@ public class BusManager {
             // 하행
             List<BusArrivalInfo> downList = publicApiUtil.getPublicBusInfo(DOWN_STATION_ID);
             busArrivalDownService.saveDownList(downList);
+            Thread.sleep(1500);
 
             // 상행
             List<BusArrivalInfo> upList = publicApiUtil.getPublicBusInfo(UP_STATION_ID);
             busArrivalUpService.saveUpList(upList);
+            Thread.sleep(1500);
 
             // 상행 남은시간
             List<BusArrivalInfo> upListForTime = publicApiUtil.getPublicBusInfo(UP_STATION_FOR_REMAINED_ID);
             busArrivalUpService.saveUpForTimeList(upListForTime);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt(); // 인터럽트 상태 복구
+            log.error("[BusManager] updateBusDataFromApi() 인터럽트 에러", ie);
         } catch (Exception e) {
             log.error("[BusManager] updateBusDataFromApi() 에러", e);
         }
-    }
-
-    /**
-     * /stationInfo 응답
-     */
-    public Map<String, Object> getStationInfoResponse() {
-        List<BusArrivalInfo> downList = busArrivalDownService.getDownList();
-        List<BusArrivalInfo> upList   = busArrivalUpService.getUpList();
-
-        return Map.of(
-                "type", "stationInfo",
-                "data", Map.of(
-                        "down", downList,
-                        "up",   upList
-                )
-        );
-    }
-
-    /**
-     * /timeLeft 응답
-     */
-    public Map<String, Object> getTimeLeftResponse() {
-        List<BusArrivalInfo> upTimeList = busArrivalUpService.getUpForTimeList();
-        List<Map<String, Object>> upRoutes = new ArrayList<>();
-        for (BusArrivalInfo info : upTimeList) {
-            upRoutes.add(Map.of(
-                    "routeNo", info.getRouteNo(),
-                    "time", info.getTime()
-            ));
-        }
-
-        List<Map<String, Object>> downRoutes = busArrivalDownService.getDownTimeLeftData();
-
-        Map<String, Object> upObj = Map.of("type", "up", "routes", upRoutes);
-        Map<String, Object> downObj = Map.of("type", "down", "routes", downRoutes);
-
-        return Map.of(
-                "type", "timeLeft",
-                "data", List.of(upObj, downObj)
-        );
     }
 }

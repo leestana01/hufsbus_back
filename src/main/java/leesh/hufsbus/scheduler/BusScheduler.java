@@ -15,8 +15,7 @@ public class BusScheduler {
     private final BusManager busManager;
     private final BusArrivalDownService busArrivalDownService;
 
-    // 5초마다 호출
-    @Scheduled(fixedRate = 5000)
+    @Scheduled(fixedDelay = 1500)
     public void fetchBusData() {
         try {
             busManager.updateBusDataFromApi();
@@ -38,9 +37,9 @@ public class BusScheduler {
     }
 
     /**
-     * 매 정각마다 하행 버스 예상 출발 시간을 미리 계산해 Redis에 저장
+     * 매 자정마다 하행 버스 예상 출발 시간을 미리 계산해 Redis에 저장
      */
-    @Scheduled(cron = "0 0 * * * *")
+    @Scheduled(cron = "0 0 0 * * *")
     public void updatePredictedDownTimes() {
         try {
             busArrivalDownService.updatePredictedDownTimesForToday();

@@ -19,25 +19,6 @@ public class BusArrivalUpService {
 
     private final RedisRepository redisRepository;
 
-
-    // 조회 ----------------------------------------------
-
-    /**
-     * 상행 버스 목록 조회
-     */
-    public List<BusArrivalInfo> getUpList() {
-        List<BusArrivalInfo> list = redisRepository.getArrivalInfoList("up");
-        return list != null ? list : Collections.emptyList();
-    }
-
-    /**
-     * 상행 버스 남은시간 목록 조회
-     */
-    public List<BusArrivalInfo> getUpForTimeList() {
-        List<BusArrivalInfo> list = redisRepository.getArrivalInfoList("up_for_time");
-        return list != null ? list : Collections.emptyList();
-    }
-
     // 저장 ----------------------------------------------
 
     /**

@@ -1,17 +1,18 @@
 package leesh.hufsbus.repository;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import leesh.hufsbus.domain.BusArrivalInfo;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Repository;
 
+@Slf4j
 @Repository
 @RequiredArgsConstructor
 public class RedisRepository {
@@ -20,16 +21,12 @@ public class RedisRepository {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public void saveArrivalInfoList(String type, List<BusArrivalInfo> newList) {
-        List<BusArrivalInfo> finalList = new ArrayList<>(newList);
-        redisTemplate.opsForValue().set(type, finalList);
-    }
-
-    public List<BusArrivalInfo> getArrivalInfoList(String type) {
-        Object obj = redisTemplate.opsForValue().get(type);
-        if (obj != null) {
-            return objectMapper.convertValue(obj, new TypeReference<>() {});
+        try {
+            String json = objectMapper.writeValueAsString(newList);
+            redisTemplate.opsForValue().set(type, json);
+        } catch (JsonProcessingException e) {
+            log.warn("Redis 도착정보 저장 실패");
         }
-        return new ArrayList<>();
     }
 
     public void saveLastDownLocation(String routeNo, int location) {
@@ -44,15 +41,7 @@ public class RedisRepository {
         return null;
     }
 
-    public void savePredictedDownTimes(String field, List<?> value) {
+    public void savePredictedDownTimes(String field, List<Map<String, Object>> value) {
         redisTemplate.opsForHash().put("predictedDownTimes", field, value);
-    }
-
-    public List<Map<String, Object>> getPredictedDownTimes(String field) {
-        Object obj = redisTemplate.opsForHash().get("predictedDownTimes", field);
-        if (obj != null) {
-            return objectMapper.convertValue(obj, new TypeReference<>() {});
-        }
-        return new ArrayList<>();
     }
 }

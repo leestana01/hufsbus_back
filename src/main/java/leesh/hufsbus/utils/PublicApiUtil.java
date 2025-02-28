@@ -2,6 +2,7 @@ package leesh.hufsbus.utils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import leesh.hufsbus.domain.BusArrivalInfo;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -22,16 +23,26 @@ import java.util.List;
 @RequiredArgsConstructor
 public class PublicApiUtil {
 
-    @Value("${public-data.encoded-key}")
+    @Value("${public-data.encoded-key.main}")
+    private String mainServiceKey;
+
+    @Value("${public-data.encoded-key.sub}")
+    private String subServiceKey;
+
+    // 현재 사용중인 serviceKey (초기에는 main 사용)
     private String serviceKey;
 
     @Setter
     private RestTemplate restTemplate = new RestTemplate();
 
+    @PostConstruct
+    private void init() {
+        serviceKey = mainServiceKey;
+    }
+
     // 정류장의 버스 정도들(노선번호, 남은시간, 위치)을 가져옴
-    public List<BusArrivalInfo> getPublicBusInfo(String stationId){
-        URI publicApiUri = getPublicApiUri(stationId);
-        String json = callPublicApi(publicApiUri);
+    public List<BusArrivalInfo> getPublicBusInfo(String stationId) {
+        String json = callPublicApi(stationId);
         return parseJsonBusData(json);
     }
 
@@ -52,15 +63,32 @@ public class PublicApiUtil {
     }
 
     // 공공데이터 API 호출
-    private String callPublicApi(URI publicApiUri) {
+    private String callPublicApi(String stationId) {
+        URI publicApiUri = getPublicApiUri(stationId);
         try {
             ResponseEntity<String> resp = restTemplate.getForEntity(publicApiUri, String.class);
-            if (resp.getBody() != null && resp.getBody().contains("SERVICE ERROR")){
-                throw new Exception("공공데이터 API SERVICE ERROR: " + publicApiUri);
+            String body = resp.getBody();
+            if (body != null && body.contains("SERVICE ERROR")) {
+                // 키 제한 에러인 경우
+                if (body.contains("LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR")) {
+                    log.warn("[PublicApiUtil] 서비스 요청 제한 에러 발생. 현재 serviceKey: {}. 키를 전환 후 재시도합니다.", checkServiceKey(serviceKey));
+                    switchServiceKey();
+                    // 전환된 키로 URI 재생성 후 재시도
+                    publicApiUri = getPublicApiUri(stationId);
+                    resp = restTemplate.getForEntity(publicApiUri, String.class);
+                    body = resp.getBody();
+                } else if (body.contains("LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR")) {
+                    log.warn("[PublicApiUtil] 초당 서비스 요청 제한 에러 발생. 1초 대기 후 재시도합니다. stationId: {}", stationId);
+                    Thread.sleep(1000);
+                    resp = restTemplate.getForEntity(publicApiUri, String.class);
+                    body = resp.getBody();
+                } else {
+                    throw new Exception("API SERVICE ERROR: " + publicApiUri);
+                }
             }
-            return resp.getBody();
+            return body;
         } catch (Exception e) {
-            log.warn("공공데이터 API 실패 - {}", e.getMessage());
+            log.warn("[PublicApiUtil] 공공데이터 API 호출 실패 - {}", e.getMessage());
             return "{\"response\":{\"msgBody\":{\"busArrivalList\":[]}}}";
         }
     }
@@ -68,7 +96,7 @@ public class PublicApiUtil {
     // JSON 파싱 -> BusArrivalInfo List 생성
     private List<BusArrivalInfo> parseJsonBusData(String json) {
         if (json == null || json.isBlank()) {
-            log.warn("JSON 데이터가 비어있습니다.");
+            log.warn("[PublicApiUtil] JSON 데이터가 비어있습니다.");
             return Collections.emptyList();
         }
 
@@ -78,7 +106,7 @@ public class PublicApiUtil {
             JsonNode root = mapper.readTree(json);
             JsonNode busList = root.path("response").path("msgBody").path("busArrivalList");
             if (busList.isMissingNode() || !busList.isArray()) {
-                log.warn("버스 도착 정보 리스트가 존재하지 않습니다.");
+                log.warn("[PublicApiUtil] 버스 도착 정보 리스트가 존재하지 않습니다.");
                 return result;
             }
 
@@ -108,8 +136,18 @@ public class PublicApiUtil {
                 result.add(info);
             }
         } catch (Exception e) {
-            log.warn("JSON 파싱 중 에러 발생 - {}", e.getMessage());
+            log.warn("[PublicApiUtil] JSON 파싱 중 에러 발생 - {}", e.getMessage());
+            log.warn("[PublicApiUtil] JSON 데이터: {}", json);
         }
         return result;
+    }
+
+    private void switchServiceKey() {
+        serviceKey = serviceKey.equals(mainServiceKey) ? subServiceKey : mainServiceKey;
+        log.info("[PublicApiUtil] 새로운 serviceKey로 전환되었습니다: {}", checkServiceKey(serviceKey));
+    }
+
+    private String checkServiceKey(String serviceKey) {
+        return serviceKey.equals(mainServiceKey) ? "main" : "sub";
     }
 }
